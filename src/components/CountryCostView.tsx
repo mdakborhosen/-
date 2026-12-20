@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Globe, X } from 'lucide-react';
+import { ArrowLeft, Globe, Search, X } from 'lucide-react';
 import { resolveCountryImage } from '../data/countryCatalog';
 import { formatBDT, type CountryPackage, type RegionName } from '../types';
 
@@ -18,14 +18,24 @@ export function CountryCostView({
   onInquireCountry,
 }: CountryCostViewProps) {
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('সব দেশ');
+  const [countrySearch, setCountrySearch] = useState('');
   const [selectedPkg, setSelectedPkg] = useState<CountryPackage | null>(null);
   const [downPaymentPercent, setDownPaymentPercent] = useState<number>(30);
 
   const visiblePackages = useMemo(() => {
-    const active = packages.filter((p) => p.isActive);
-    if (regionFilter === 'সব দেশ') return active;
-    return active.filter((p) => p.region === regionFilter);
-  }, [packages, regionFilter]);
+    const q = countrySearch.trim().toLowerCase();
+    return packages.filter((p) => {
+      if (!p.isActive) return false;
+      if (regionFilter !== 'সব দেশ' && p.region !== regionFilter) return false;
+      if (!q) return true;
+      return (
+        p.countryNameBn.toLowerCase().includes(q) ||
+        p.countryNameEn.toLowerCase().includes(q) ||
+        p.region.toLowerCase().includes(q) ||
+        p.jobCategories.toLowerCase().includes(q)
+      );
+    });
+  }, [packages, regionFilter, countrySearch]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -65,14 +75,52 @@ export function CountryCostView({
         </div>
       </div>
 
-      <div className="mt-8 max-w-2xl">
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0F172A] text-balance">
-          কোন দেশে যেতে কত খরচ — স্বচ্ছ রেট কার্ড
-        </h1>
-        <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-600">
-          ভিসা ফি, মেডিকেল ও ফিঙ্গার, এয়ার টিকেট এবং সার্ভিস চার্জ আলাদাভাবে উল্লেখ করা আছে। প্রতিটি প্যাকেজের উপর ক্লিক করে বিস্তারিত খরচের বিভাজন ও কিস্তির হিসাব দেখুন।
-        </p>
+      <div className="mt-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <div className="max-w-2xl">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0F172A] text-balance">
+            কোন দেশে যেতে কত খরচ — স্বচ্ছ রেট কার্ড
+          </h1>
+          <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-600">
+            ভিসা ফি, মেডিকেল ও ফিঙ্গার, এয়ার টিকেট এবং সার্ভিস চার্জ আলাদাভাবে উল্লেখ করা আছে। প্রতিটি প্যাকেজের উপর ক্লিক করে বিস্তারিত খরচের বিভাজন ও কিস্তির হিসাব দেখুন।
+          </p>
+        </div>
+        <div className="relative w-full md:w-72 shrink-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={countrySearch}
+            onChange={(e) => setCountrySearch(e.target.value)}
+            placeholder="দেশ বা কাজের ধরন খুঁজুন..."
+            className="w-full h-11 pl-10 pr-9 bg-white border border-slate-300 rounded-lg text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
+          />
+          {countrySearch && (
+            <button
+              type="button"
+              onClick={() => setCountrySearch('')}
+              aria-label="সার্চ মুছুন"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Empty search state */}
+      {visiblePackages.length === 0 && (
+        <div className="mt-10 bg-white border border-slate-200 rounded-xl p-10 text-center">
+          <p className="text-sm text-slate-600">
+            &ldquo;{countrySearch}&rdquo; অনুযায়ী কোনো প্রকাশিত প্যাকেজ পাওয়া যায়নি।
+          </p>
+          <button
+            type="button"
+            onClick={() => onInquireCountry(countrySearch.trim())}
+            className="mt-4 px-5 py-2 text-sm font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#0D625B] cursor-pointer"
+          >
+            এই দেশ সম্পর্কে পরামর্শ নিন
+          </button>
+        </div>
+      )}
 
       {/* Country Grid */}
       <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

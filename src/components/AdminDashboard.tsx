@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Database,
+  Download,
   LogOut,
   Plus,
   Search,
@@ -41,11 +42,18 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  COMMON_TRANSIT_COUNTRIES,
   formatBDT,
   formatTodayISO,
+  getApplicableStages,
+  getDefaultStageMessage,
+  getDefaultTransitCountry,
+  getEffectiveStageProgress,
+  isNoMedicalCountry,
   isValidPassportFormat,
   normalizePassportNumber,
   PROCESSING_STAGES,
+  type AgencyNotice,
   type BinaryCheckStatus,
   type BmetStatus,
   type ClientFile,
@@ -54,11 +62,13 @@ import {
   type Inquiry,
   type InquiryStatus,
   type MedicalStatus,
+  type NoticeCategory,
   type PaymentMethod,
   type ProcessingStage,
   type RegionName,
   type VisaStatus,
 } from '../types';
+import { SearchableCountryInput } from './SearchableCountryInput';
 
 interface AdminDashboardProps {
   user: User | null;
@@ -67,9 +77,11 @@ interface AdminDashboardProps {
   onOpenClientPreview: (passportNo: string) => void;
   packages: CountryPackage[];
   onRefreshPackages: () => Promise<void>;
+  notices: AgencyNotice[];
+  onRefreshNotices: () => Promise<void>;
 }
 
-type AdminTab = 'clients' | 'packages' | 'inquiries';
+type AdminTab = 'clients' | 'packages' | 'notices' | 'inquiries';
 
 export function AdminDashboard({
   user,
@@ -78,6 +90,8 @@ export function AdminDashboard({
   onOpenClientPreview,
   packages,
   onRefreshPackages,
+  notices,
+  onRefreshNotices,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('clients');
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -88,8 +102,15 @@ export function AdminDashboard({
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [stageFilter, setStageFilter] = useState<'সব ধাপ' | ProcessingStage>('সব ধাপ');
   const [toast, setToast] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+
+  // Notice composer state
+  const [nTitle, setNTitle] = useState('');
+  const [nBody, setNBody] = useState('');
+  const [nCategory, setNCategory] = useState<NoticeCategory>('জরুরি নোটিশ');
+  const [nDate, setNDate] = useState(formatTodayISO());
 
   // Create / Edit Client Modal
   const [clientModalOpen, setClientModalOpen] = useState(false);
@@ -99,6 +120,8 @@ export function AdminDashboard({
   const [cCountry, setCCountry] = useState('সৌদি আরব');
   const [cCategory, setCCategory] = useState('');
   const [cStage, setCStage] = useState<ProcessingStage>('ফাইল জমা');
+  const [cTransitEnabled, setCTransitEnabled] = useState(false);
+  const [cTransitCountry, setCTransitCountry] = useState('ইন্ডিয়া');
   const [cMedical, setCMedical] = useState<MedicalStatus>('অপেক্ষমান');
   const [cFinger, setCFinger] = useState<BinaryCheckStatus>('অপেক্ষমান');
   const [cPolice, setCPolice] = useState<BinaryCheckStatus>('অপেক্ষমান');
@@ -238,6 +261,8 @@ export function AdminDashboard({
     setCCountry(packages[0]?.countryNameBn || 'সৌদি আরব');
     setCCategory('');
     setCStage('ফাইল জমা');
+    setCTransitEnabled(false);
+    setCTransitCountry('ইন্ডিয়া');
     setCMedical('অপেক্ষমান');
     setCFinger('অপেক্ষমান');
     setCPolice('অপেক্ষমান');
@@ -262,6 +287,9 @@ export function AdminDashboard({
     setCCountry(file.destinationCountry);
     setCCategory(file.visaCategory);
     setCStage(file.currentStage);
+    const hasTransit = Boolean(file.transitCountry?.trim());
+    setCTransitEnabled(hasTransit);
+    setCTransitCountry(hasTransit ? file.transitCountry!.trim() : 'ইন্ডিয়া');
     setCMedical(file.medicalStatus);
     setCFinger(file.fingerStatus);
     setCPolice(file.policeClearanceStatus);
@@ -302,6 +330,7 @@ export function AdminDashboard({
     const stageIdx = PROCESSING_STAGES.indexOf(cStage);
     const total = Math.max(0, Number(cTotalCost) || 0);
     const paid = Math.max(0, Number(cPaidAmount) || 0);
+    const transitValue = cTransitEnabled ? cTransitCountry.trim().slice(0, 60) : '';
 
     setActionBusy(true);
     const path = `clientFiles/${passportNo}`;
@@ -318,6 +347,7 @@ export function AdminDashboard({
           visaCategory: (cCategory.trim() || 'সাধারণ কর্মী').slice(0, 100),
           currentStage: cStage,
           stageIndex: stageIdx >= 0 ? stageIdx : 0,
+          transitCountry: transitValue,
           medicalStatus: cMedical,
           fingerStatus: cFinger,
           policeClearanceStatus: cPolice,
@@ -345,6 +375,7 @@ export function AdminDashboard({
           visaCategory: (cCategory.trim() || 'সাধারণ কর্মী').slice(0, 100),
           currentStage: cStage,
           stageIndex: stageIdx >= 0 ? stageIdx : 0,
+          transitCountry: transitValue,
           medicalStatus: cMedical,
           fingerStatus: cFinger,
           policeClearanceStatus: cPolice,
@@ -455,7 +486,7 @@ export function AdminDashboard({
     setTimelineTarget(file);
     setTStage(file.currentStage);
     setTDate(formatTodayISO());
-    setTMessage('');
+    setTMessage(getDefaultStageMessage(file.currentStage, file, file.destinationCountry));
   };
 
   const handleAddTimelineUpdate = async (e: FormEvent) => {
@@ -644,7 +675,8 @@ export function AdminDashboard({
             destinationCountry: 'সৌদি আরব',
             visaCategory: 'হোটেল ও ক্যাটারিং',
             currentStage: 'ভিসা প্রসেসিং',
-            stageIndex: 3,
+            stageIndex: 5,
+            transitCountry: '',
             medicalStatus: 'ফিট',
             fingerStatus: 'সম্পন্ন',
             policeClearanceStatus: 'সম্পন্ন',
@@ -672,7 +704,8 @@ export function AdminDashboard({
             destinationCountry: 'সংযুক্ত আরব আমিরাত',
             visaCategory: 'সিকিউরিটি গার্ড',
             currentStage: 'ম্যানপাওয়ার ও বিএমইটি',
-            stageIndex: 4,
+            stageIndex: 6,
+            transitCountry: '',
             medicalStatus: 'ফিট',
             fingerStatus: 'সম্পন্ন',
             policeClearanceStatus: 'সম্পন্ন',
@@ -700,6 +733,7 @@ export function AdminDashboard({
             visaCategory: 'ফ্যাক্টরি অপারেটর',
             currentStage: 'মেডিকেল ও ফিঙ্গার',
             stageIndex: 1,
+            transitCountry: '',
             medicalStatus: 'অপেক্ষমান',
             fingerStatus: 'অপেক্ষমান',
             policeClearanceStatus: 'অপেক্ষমান',
@@ -764,16 +798,126 @@ export function AdminDashboard({
     }
   };
 
+  const handleAddNotice = async (e: FormEvent) => {
+    e.preventDefault();
+    if (nTitle.trim().length < 2 || nBody.trim().length < 2) {
+      showToast('নোটিশের শিরোনাম ও বিবরণ লিখুন।');
+      return;
+    }
+    setActionBusy(true);
+    const id = `notice_${Date.now()}`;
+    try {
+      await setDoc(doc(db, 'notices', id), {
+        title: nTitle.trim().slice(0, 140),
+        body: nBody.trim().slice(0, 600),
+        category: nCategory,
+        dateLabel: nDate.trim().slice(0, 40) || formatTodayISO(),
+        isActive: true,
+        createdAt: serverTimestamp(),
+      });
+      setNTitle('');
+      setNBody('');
+      showToast('নতুন নোটিশ প্রকাশিত হয়েছে।');
+      await onRefreshNotices();
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `notices/${id}`);
+      } catch {
+        showToast('নোটিশ প্রকাশ করা যায়নি।');
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleToggleNotice = async (n: AgencyNotice) => {
+    try {
+      await updateDoc(doc(db, 'notices', n.id), {
+        title: n.title,
+        body: n.body,
+        category: n.category,
+        dateLabel: n.dateLabel,
+        isActive: !n.isActive,
+      });
+      await onRefreshNotices();
+      showToast(n.isActive ? 'নোটিশটি লুকানো হয়েছে।' : 'নোটিশটি সক্রিয় করা হয়েছে।');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `notices/${n.id}`);
+      } catch {
+        showToast('আপডেট করা যায়নি।');
+      }
+    }
+  };
+
+  const handleDeleteNotice = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'notices', id));
+      await onRefreshNotices();
+      showToast('নোটিশটি মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `notices/${id}`);
+      } catch {
+        showToast('মুছে ফেলা যায়নি।');
+      }
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      'Passport',
+      'Client Name',
+      'Destination',
+      'Transit Country',
+      'Category',
+      'Current Stage',
+      'Total Cost (BDT)',
+      'Paid (BDT)',
+      'Due (BDT)',
+      'Flight Date',
+    ];
+    const rows = filteredClients.map((c) => {
+      const prog = getEffectiveStageProgress(c);
+      return [
+        c.passportNumber,
+        c.clientName,
+        c.destinationCountry,
+        c.transitCountry || '',
+        c.visaCategory,
+        prog.displayCurrentLabel,
+        String(c.totalCost),
+        String(c.paidAmount),
+        String(Math.max(0, c.totalCost - c.paidAmount)),
+        c.expectedFlightDate || '',
+      ]
+        .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+        .join(',');
+    });
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `probash-path-clients-${formatTodayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('ক্লায়েন্ট তালিকা CSV হিসেবে ডাউনলোড হয়েছে।');
+  };
+
   const filteredClients = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
+    return clients.filter((c) => {
+      if (stageFilter !== 'সব ধাপ' && c.currentStage !== stageFilter) return false;
+      if (!q) return true;
+      return (
         c.passportNumber.toLowerCase().includes(q) ||
         c.clientName.toLowerCase().includes(q) ||
-        c.destinationCountry.toLowerCase().includes(q)
-    );
-  }, [clients, searchTerm]);
+        c.destinationCountry.toLowerCase().includes(q) ||
+        (c.transitCountry || '').toLowerCase().includes(q)
+      );
+    });
+  }, [clients, searchTerm, stageFilter]);
 
   const kpis = useMemo(() => {
     const totalContract = clients.reduce((sum, c) => sum + (c.totalCost || 0), 0);
@@ -941,11 +1085,12 @@ export function AdminDashboard({
       </div>
 
       {/* Section Tabs */}
-      <div className="mt-8 flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+      <div className="mt-8 flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-fit">
         {(
           [
             { key: 'clients', label: `ক্লায়েন্ট ফাইল (${clients.length})` },
             { key: 'packages', label: `দেশের প্যাকেজ (${packages.length})` },
+            { key: 'notices', label: `নোটিশ বোর্ড (${notices.length})` },
             { key: 'inquiries', label: `পরামর্শ অনুরোধ (${inquiries.length})` },
           ] as { key: AdminTab; label: string }[]
         ).map((tab) => (
@@ -953,7 +1098,7 @@ export function AdminDashboard({
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.key
                 ? 'bg-white text-[#0F172A] shadow-xs'
                 : 'text-slate-600 hover:text-[#0F172A]'
@@ -967,20 +1112,44 @@ export function AdminDashboard({
       {/* TAB 1: Clients */}
       {activeTab === 'clients' && (
         <section className="mt-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-            <div className="relative flex-1 min-w-[240px] max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="পাসপোর্ট, নাম বা দেশ খুঁজুন..."
-                className="w-full h-10 pl-10 pr-3.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:border-[#0F766E] focus:outline-none"
-              />
+          <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="পাসপোর্ট, নাম বা দেশ খুঁজুন..."
+                  className="w-full h-10 pl-10 pr-3.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                />
+              </div>
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as 'সব ধাপ' | ProcessingStage)}
+                className="h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-700 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+              >
+                <option value="সব ধাপ">সব ধাপ</option>
+                {PROCESSING_STAGES.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
             </div>
-            <p className="text-xs text-slate-500 tabular-nums">
-              প্রদর্শিত ফাইল: {filteredClients.length}
-            </p>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-slate-500 tabular-nums">
+                ফাইল: {filteredClients.length}
+              </span>
+              {filteredClients.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  CSV ডাউনলোড
+                </button>
+              )}
+            </div>
           </div>
 
           {loadingData ? (
@@ -1031,11 +1200,22 @@ export function AdminDashboard({
                         <td className="py-3.5 px-5">
                           <p className="font-medium text-[#0F172A]">{c.clientName}</p>
                           <p className="text-xs text-slate-500">
-                            {c.destinationCountry} · {c.visaCategory}
+                            {c.destinationCountry}
+                            {c.transitCountry ? ` (${c.transitCountry})` : ''} · {c.visaCategory}
                           </p>
                         </td>
                         <td className="py-3.5 px-5 text-xs text-slate-700 whitespace-nowrap">
-                          {c.currentStage}
+                          {(() => {
+                            const prog = getEffectiveStageProgress(c);
+                            return (
+                              <div>
+                                <p className="font-medium text-[#0F172A]">{prog.displayCurrentLabel}</p>
+                                <p className="text-[11px] text-slate-500 tabular-nums">
+                                  ধাপ {prog.activeStepIndex + 1} / {prog.totalSteps}
+                                </p>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="py-3.5 px-5 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
                           {formatBDT(c.totalCost)}
@@ -1210,6 +1390,106 @@ export function AdminDashboard({
         </section>
       )}
 
+      {/* TAB: Notices */}
+      {activeTab === 'notices' && (
+        <section className="mt-6 space-y-6">
+          <form onSubmit={handleAddNotice} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h2 className="font-display text-base font-semibold text-[#0F172A]">
+              নতুন জরুরি নোটিশ বা ঘোষণা প্রকাশ করুন
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                required
+                maxLength={140}
+                value={nTitle}
+                onChange={(e) => setNTitle(e.target.value)}
+                placeholder="নোটিশের শিরোনাম"
+                className="sm:col-span-2 h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
+              />
+              <select
+                value={nCategory}
+                onChange={(e) => setNCategory(e.target.value as NoticeCategory)}
+                className="h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
+              >
+                <option value="জরুরি নোটিশ">জরুরি নোটিশ</option>
+                <option value="ভিসা সংবাদ">ভিসা সংবাদ</option>
+                <option value="ফ্লাইট আপডেট">ফ্লাইট আপডেট</option>
+                <option value="সাধারণ ঘোষণা">সাধারণ ঘোষণা</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <textarea
+                required
+                rows={2}
+                maxLength={600}
+                value={nBody}
+                onChange={(e) => setNBody(e.target.value)}
+                placeholder="বিস্তারিত ঘোষণা লিখুন..."
+                className="sm:col-span-3 p-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
+              />
+              <div className="flex flex-col justify-between gap-2">
+                <input
+                  type="date"
+                  value={nDate}
+                  onChange={(e) => setNDate(e.target.value)}
+                  className="h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={actionBusy}
+                  className="h-10 bg-[#0F766E] text-white text-sm font-semibold rounded-lg hover:bg-[#0D625B] disabled:opacity-60 cursor-pointer"
+                >
+                  প্রকাশ করুন
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            {notices.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-600">
+                এখনও কোনো নোটিশ প্রকাশ করা হয়নি।
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {notices.map((n) => (
+                  <div key={n.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs text-slate-500">
+                        <span className="font-medium text-[#0F766E]">{n.category}</span>
+                        {' · '}
+                        <span className="font-mono tabular-nums">{n.dateLabel}</span>
+                        {' · '}
+                        {n.isActive ? 'প্রকাশিত' : 'লুকানো'}
+                      </p>
+                      <h3 className="text-sm font-semibold text-[#0F172A] mt-1">{n.title}</h3>
+                      <p className="text-xs text-slate-600 mt-1">{n.body}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleNotice(n)}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                      >
+                        {n.isActive ? 'লুকান' : 'প্রকাশ করুন'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNotice(n.id)}
+                        className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                        title="মুছে ফেলুন"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Modal: Create/Edit Client File */}
       {clientModalOpen && (
         <div
@@ -1257,12 +1537,44 @@ export function AdminDashboard({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">গন্তব্য দেশ</label>
-                  <input
+                  <label htmlFor="admin-client-country" className="block text-xs font-medium text-slate-700 mb-1">
+                    গন্তব্য দেশ (সার্চ বা সরাসরি লিখুন)
+                  </label>
+                  <SearchableCountryInput
+                    id="admin-client-country"
                     required
                     value={cCountry}
-                    onChange={(e) => setCCountry(e.target.value)}
-                    className="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
+                    onChange={(nextCountry) => {
+                      setCCountry(nextCountry);
+                      const matchedPkg = packages.find(
+                        (p) =>
+                          p.countryNameBn.toLowerCase() === nextCountry.trim().toLowerCase() ||
+                          p.countryNameEn.toLowerCase() === nextCountry.trim().toLowerCase()
+                      );
+                      if (!editingPassport && matchedPkg) {
+                        setCTotalCost(String(matchedPkg.totalCost));
+                      }
+                      if (isNoMedicalCountry(nextCountry)) {
+                        setCMedical('প্রযোজ্য নয়');
+                        setCFinger('প্রযোজ্য নয়');
+                        if (cStage === 'মেডিকেল ও ফিঙ্গার') {
+                          setCStage('ফাইল জমা');
+                        }
+                      }
+                      const defaultTransit = getDefaultTransitCountry(nextCountry);
+                      if (!editingPassport && defaultTransit) {
+                        setCTransitEnabled(true);
+                        setCTransitCountry(defaultTransit);
+                      }
+                    }}
+                    options={packages.map((p) => ({
+                      nameBn: p.countryNameBn,
+                      nameEn: p.countryNameEn,
+                      region: p.region,
+                      noMedicalByDefault: isNoMedicalCountry(p.countryNameBn),
+                      defaultTransitCountry: getDefaultTransitCountry(p.countryNameBn) || undefined,
+                    }))}
+                    placeholder="দেশ খুঁজুন বা লিখুন..."
                   />
                 </div>
                 <div>
@@ -1279,11 +1591,35 @@ export function AdminDashboard({
                   <label className="block text-xs font-medium text-slate-700 mb-1">বর্তমান ধাপ</label>
                   <select
                     value={cStage}
-                    onChange={(e) => setCStage(e.target.value as ProcessingStage)}
+                    onChange={(e) => {
+                      const nextStage = e.target.value as ProcessingStage;
+                      setCStage(nextStage);
+                      setCNote(
+                        getDefaultStageMessage(
+                          nextStage,
+                          {
+                            medicalStatus: cMedical,
+                            fingerStatus: cFinger,
+                            policeClearanceStatus: cPolice,
+                            visaStatus: cVisa,
+                            bmetStatus: cBmet,
+                            transitCountry: cTransitEnabled ? cTransitCountry : '',
+                          },
+                          cCountry
+                        )
+                      );
+                    }}
                     className="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
                   >
-                    {PROCESSING_STAGES.map((st) => (
-                      <option key={st} value={st}>{st}</option>
+                    {getApplicableStages({
+                      medicalStatus: cMedical,
+                      fingerStatus: cFinger,
+                      policeClearanceStatus: cPolice,
+                      transitCountry: cTransitEnabled ? cTransitCountry : '',
+                    }).map((st) => (
+                      <option key={st.stage} value={st.stage}>
+                        {st.label}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1320,8 +1656,116 @@ export function AdminDashboard({
                 </div>
               </div>
 
+              {/* Required steps quick toggles */}
+              <div className="pt-2 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <p className="text-xs font-semibold text-slate-700">
+                    এই দেশের জন্য প্রয়োজনীয় ধাপসমূহ (টিক তুলে দিলে ধাপ কমে যাবে)
+                  </p>
+                  <span className="text-[11px] text-[#0F766E] font-medium tabular-nums">
+                    মোট ধাপ:{' '}
+                    {
+                      getApplicableStages({
+                        medicalStatus: cMedical,
+                        fingerStatus: cFinger,
+                        policeClearanceStatus: cPolice,
+                        transitCountry: cTransitEnabled ? cTransitCountry : '',
+                      }).length
+                    }
+                    টি
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cMedical !== 'প্রযোজ্য নয়'}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const nextMed: MedicalStatus = checked ? 'অপেক্ষমান' : 'প্রযোজ্য নয়';
+                        setCMedical(nextMed);
+                        if (!checked && cFinger === 'প্রযোজ্য নয়' && cStage === 'মেডিকেল ও ফিঙ্গার') {
+                          setCStage('ফাইল জমা');
+                        }
+                      }}
+                      className="accent-[#0F766E]"
+                    />
+                    মেডিকেল পরীক্ষা
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cFinger !== 'প্রযোজ্য নয়'}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const nextFinger: BinaryCheckStatus = checked ? 'অপেক্ষমান' : 'প্রযোজ্য নয়';
+                        setCFinger(nextFinger);
+                        if (!checked && cMedical === 'প্রযোজ্য নয়' && cStage === 'মেডিকেল ও ফিঙ্গার') {
+                          setCStage('ফাইল জমা');
+                        }
+                      }}
+                      className="accent-[#0F766E]"
+                    />
+                    বায়োমেট্রিক ফিঙ্গারপ্রিন্ট
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cPolice !== 'প্রযোজ্য নয়'}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const nextPolice: BinaryCheckStatus = checked ? 'অপেক্ষমান' : 'প্রযোজ্য নয়';
+                        setCPolice(nextPolice);
+                        if (!checked && cStage === 'পুলিশ ক্লিয়ারেন্স') {
+                          setCStage('ভিসা প্রসেসিং');
+                        }
+                      }}
+                      className="accent-[#0F766E]"
+                    />
+                    পুলিশ ক্লিয়ারেন্স
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#0F766E]">
+                    <input
+                      type="checkbox"
+                      checked={cTransitEnabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setCTransitEnabled(checked);
+                        if (checked && !cTransitCountry.trim()) {
+                          setCTransitCountry('ইন্ডিয়া');
+                        }
+                        if (
+                          !checked &&
+                          (cStage === 'তৃতীয় দেশের ভিসা গ্রহণ' || cStage === 'তৃতীয় দেশে গমন ও সাক্ষাৎকার')
+                        ) {
+                          setCStage('ভিসা প্রসেসিং');
+                        }
+                      }}
+                      className="accent-[#0F766E]"
+                    />
+                    অন্য দেশে যেতে হবে (যেমন: ইন্ডিয়া)
+                  </label>
+                </div>
+
+                {cTransitEnabled && (
+                  <div className="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <label htmlFor="admin-transit-country" className="block text-xs font-medium text-[#0F172A] mb-1.5">
+                      কোন দেশে যেতে হবে? (ধাপে স্বয়ংক্রিয়ভাবে যুক্ত হবে: &ldquo;{cTransitCountry.trim() || 'তৃতীয় দেশ'} ভিসা গ্রহণ&rdquo; ও &ldquo;{cTransitCountry.trim() || 'তৃতীয় দেশ'} গমন ও সাক্ষাৎকার&rdquo;)
+                    </label>
+                    <SearchableCountryInput
+                      id="admin-transit-country"
+                      value={cTransitCountry}
+                      onChange={setCTransitCountry}
+                      options={COMMON_TRANSIT_COUNTRIES}
+                      includeCommonCountries={false}
+                      placeholder="যেমন: ইন্ডিয়া, নেপাল, থাইল্যান্ড..."
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Status selects */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">মেডিকেল</label>
                   <select value={cMedical} onChange={(e) => setCMedical(e.target.value as MedicalStatus)} className="w-full h-9 px-2 bg-slate-50 border border-slate-300 rounded-md text-xs">
@@ -1470,9 +1914,25 @@ export function AdminDashboard({
             <form onSubmit={handleAddTimelineUpdate} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs text-slate-600 mb-1">নতুন ধাপ</label>
-                <select value={tStage} onChange={(e) => setTStage(e.target.value as ProcessingStage)} className="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm">
-                  {PROCESSING_STAGES.map((st) => (
-                    <option key={st} value={st}>{st}</option>
+                <select
+                  value={tStage}
+                  onChange={(e) => {
+                    const nextStage = e.target.value as ProcessingStage;
+                    setTStage(nextStage);
+                    setTMessage(
+                      getDefaultStageMessage(
+                        nextStage,
+                        timelineTarget,
+                        timelineTarget.destinationCountry
+                      )
+                    );
+                  }}
+                  className="w-full h-10 px-3 bg-slate-50 border border-slate-300 rounded-lg text-sm"
+                >
+                  {getApplicableStages(timelineTarget).map((st) => (
+                    <option key={st.stage} value={st.stage}>
+                      {st.label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -1482,7 +1942,10 @@ export function AdminDashboard({
               </div>
               <div>
                 <label className="block text-xs text-slate-600 mb-1">আপডেট বার্তা</label>
-                <textarea required rows={3} value={tMessage} onChange={(e) => setTMessage(e.target.value)} placeholder="যেমন: মেডিকেল রিপোর্ট ফিট এসেছে, পুলিশ ক্লিয়ারেন্সের জন্য পাঠানো হয়েছে।" className="w-full p-3 bg-slate-50 border border-slate-300 rounded-lg text-sm" />
+                <textarea required rows={3} value={tMessage} onChange={(e) => setTMessage(e.target.value)} placeholder="ধাপ অনুযায়ী বার্তা স্বয়ংক্রিয়ভাবে যুক্ত হবে..." className="w-full p-3 bg-slate-50 border border-slate-300 rounded-lg text-sm leading-relaxed" />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  ধাপ পরিবর্তন করলে বার্তাটি স্বয়ংক্রিয়ভাবে সেট হবে; প্রয়োজনে নিজে এডিট করতে পারবেন।
+                </p>
               </div>
               <div className="pt-2 flex justify-end gap-2.5">
                 <button type="button" onClick={() => setTimelineTarget(null)} className="px-4 py-2 text-sm text-slate-700 border border-slate-300 rounded-lg cursor-pointer">বাতিল</button>

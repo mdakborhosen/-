@@ -21,10 +21,10 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   formatBDT,
   formatFirestoreDate,
+  getEffectiveStageProgress,
+  getStageDisplayLabel,
   isValidPassportFormat,
   normalizePassportNumber,
-  PROCESSING_STAGES,
-  STAGE_DESCRIPTIONS,
   type ClientFile,
   type PaymentRecord,
   type StageUpdate,
@@ -34,6 +34,7 @@ interface ClientDashboardProps {
   initialPassport?: string;
   onBackHome: () => void;
   onViewCountries: () => void;
+  onAskAboutFile?: (country: string, passportNo: string) => void;
 }
 
 const SAMPLE_PREVIEW_FILE: ClientFile = {
@@ -109,12 +110,33 @@ const SAMPLE_PREVIEW_TIMELINE: StageUpdate[] = [
   },
 ];
 
+const SAMPLE_NO_MEDICAL_FILE: ClientFile = {
+  passportNumber: 'E05519820',
+  clientName: 'সাজ্জাদ হোসেন (নমুনা — ইন্ডিয়া ট্রানজিট)',
+  destinationCountry: 'রোমানিয়া',
+  visaCategory: 'ফ্যাক্টরি অপারেটর (ওয়ার্ক পারমিট)',
+  currentStage: 'তৃতীয় দেশে গমন ও সাক্ষাৎকার',
+  stageIndex: 4,
+  transitCountry: 'ইন্ডিয়া',
+  medicalStatus: 'প্রযোজ্য নয়',
+  fingerStatus: 'প্রযোজ্য নয়',
+  policeClearanceStatus: 'সম্পন্ন',
+  visaStatus: 'প্রসেসিং',
+  bmetStatus: 'অপেক্ষমান',
+  totalCost: 780000,
+  paidAmount: 350000,
+  expectedFlightDate: 'এপ্রিল ২০২৭ (সম্ভাব্য)',
+  fileRefCode: 'PP-2026-0529',
+  lastUpdateNote: 'ইন্ডিয়ার ভিসা পাওয়া গেছে। রোমানিয়া দূতাবাসে সাক্ষাৎকারের জন্য নয়াদিল্লি গমনের তারিখ নির্ধারিত হয়েছে।',
+};
+
 const STORAGE_KEY = 'probash_path_active_passport';
 
 export function ClientDashboard({
   initialPassport = '',
   onBackHome,
   onViewCountries,
+  onAskAboutFile,
 }: ClientDashboardProps) {
   const [inputPassport, setInputPassport] = useState(initialPassport);
   const [activePassport, setActivePassport] = useState<string>(() => {
@@ -126,6 +148,7 @@ export function ClientDashboard({
     }
   });
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [previewVariant, setPreviewVariant] = useState<'medical' | 'no-medical'>('medical');
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -148,7 +171,7 @@ export function ClientDashboard({
 
   useEffect(() => {
     if (isPreviewMode) {
-      setClientFile(SAMPLE_PREVIEW_FILE);
+      setClientFile(previewVariant === 'no-medical' ? SAMPLE_NO_MEDICAL_FILE : SAMPLE_PREVIEW_FILE);
       setPayments(SAMPLE_PREVIEW_PAYMENTS);
       setTimeline(SAMPLE_PREVIEW_TIMELINE);
       setLoading(false);
@@ -273,7 +296,7 @@ export function ClientDashboard({
       if (unsubPayments) unsubPayments();
       if (unsubTimeline) unsubTimeline();
     };
-  }, [activePassport, isPreviewMode]);
+  }, [activePassport, isPreviewMode, previewVariant]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -315,8 +338,39 @@ export function ClientDashboard({
   const paidAmount = clientFile?.paidAmount ?? 0;
   const dueAmount = Math.max(0, totalCost - paidAmount);
   const paymentPercent = totalCost > 0 ? Math.min(100, Math.round((paidAmount / totalCost) * 100)) : 0;
-  const stageIdx = clientFile ? Math.min(Math.max(0, clientFile.stageIndex), PROCESSING_STAGES.length - 1) : 0;
-  const progressPercent = Math.round(((stageIdx + 1) / PROCESSING_STAGES.length) * 100);
+
+  const progress = clientFile
+    ? getEffectiveStageProgress(clientFile)
+    : {
+        applicableStages: [],
+        activeStepIndex: 0,
+        totalSteps: 0,
+        progressPercent: 0,
+        displayCurrentLabel: '',
+      };
+
+  const gridColsClass =
+    progress.totalSteps <= 5
+      ? 'md:grid-cols-5'
+      : progress.totalSteps === 6
+      ? 'md:grid-cols-3 lg:grid-cols-6'
+      : progress.totalSteps === 7
+      ? 'md:grid-cols-4 lg:grid-cols-7'
+      : 'md:grid-cols-4';
+
+  const checklistRows = clientFile
+    ? [
+        { label: 'মেডিকেল পরীক্ষা (GAMCA)', value: clientFile.medicalStatus },
+        { label: 'বায়োমেট্রিক ফিঙ্গারপ্রিন্ট', value: clientFile.fingerStatus },
+        { label: 'পুলিশ ক্লিয়ারেন্স সনদ', value: clientFile.policeClearanceStatus },
+        { label: 'ওয়ার্ক ভিসা স্ট্যাম্পিং', value: clientFile.visaStatus },
+        { label: 'ম্যানপাওয়ার ও বিএমইটি', value: clientFile.bmetStatus },
+      ]
+    : [];
+  const activeChecklistRows = checklistRows.filter((r) => r.value !== 'প্রযোজ্য নয়');
+  const exemptChecklistLabels = checklistRows
+    .filter((r) => r.value === 'প্রযোজ্য নয়')
+    .map((r) => r.label);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -454,15 +508,39 @@ export function ClientDashboard({
           {isPreviewMode && (
             <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
               <span>
-                আপনি একটি নমুনা ক্লায়েন্ট ড্যাশবোর্ড দেখছেন। প্রকৃত তথ্য দেখতে আপনার পাসপোর্ট নম্বর দিয়ে লগইন করুন।
+                আপনি একটি নমুনা ক্লায়েন্ট ড্যাশবোর্ড দেখছেন।
               </span>
-              <button
-                type="button"
-                onClick={handleLogoutClient}
-                className="font-semibold underline hover:text-amber-950 cursor-pointer whitespace-nowrap"
-              >
-                আসল পাসপোর্ট লিখুন
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewVariant('medical')}
+                  className={`px-2.5 py-1 rounded border cursor-pointer ${
+                    previewVariant === 'medical'
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-white text-slate-700 border-amber-300'
+                  }`}
+                >
+                  মেডিকেলসহ (৭ ধাপ)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewVariant('no-medical')}
+                  className={`px-2.5 py-1 rounded border cursor-pointer ${
+                    previewVariant === 'no-medical'
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-white text-slate-700 border-amber-300'
+                  }`}
+                >
+                  রোমানিয়া (ইন্ডিয়া ট্রানজিট)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogoutClient}
+                  className="font-semibold underline hover:text-amber-950 cursor-pointer whitespace-nowrap ml-1"
+                >
+                  আসল পাসপোর্ট লিখুন
+                </button>
+              </div>
             </div>
           )}
 
@@ -483,6 +561,11 @@ export function ClientDashboard({
               </h1>
               <p className="mt-1.5 text-sm text-slate-600">
                 গন্তব্য: <span className="font-semibold text-[#0F172A]">{clientFile.destinationCountry}</span>
+                {clientFile.transitCountry?.trim() ? (
+                  <>
+                    {' · '}ভিসা ট্রানজিট: <span className="font-semibold text-[#0F766E]">{clientFile.transitCountry.trim()}</span>
+                  </>
+                ) : null}
                 {' · '}কাজের ধরন: {clientFile.visaCategory}
                 {' · '}সম্ভাব্য ফ্লাইট: {clientFile.expectedFlightDate || 'নির্ধারিত হয়নি'}
               </p>
@@ -491,10 +574,10 @@ export function ClientDashboard({
             <div className="text-left lg:text-right shrink-0">
               <p className="text-xs text-slate-500">বর্তমান ধাপ</p>
               <p className="font-display text-xl font-bold text-[#0F766E] mt-0.5">
-                {clientFile.currentStage}
+                {progress.displayCurrentLabel}
               </p>
               <p className="text-xs text-slate-600 tabular-nums">
-                ধাপ {stageIdx + 1} / {PROCESSING_STAGES.length} ({progressPercent}% সম্পন্ন)
+                ধাপ {progress.activeStepIndex + 1} / {progress.totalSteps} ({progress.progressPercent}% সম্পন্ন)
               </p>
             </div>
           </div>
@@ -562,24 +645,34 @@ export function ClientDashboard({
             </div>
           )}
 
-          {/* 7-Step Live Progress Pipeline */}
+          {/* Dynamic Live Progress Pipeline */}
           <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-6 border-b border-slate-200">
-              <h2 className="font-display text-lg font-semibold text-[#0F172A]">
-                ফাইল প্রক্রিয়াকরণের লাইভ ধাপসমূহ
-              </h2>
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#0F172A]">
+                  ফাইল প্রক্রিয়াকরণের লাইভ ধাপসমূহ
+                </h2>
+                {exemptChecklistLabels.length > 0 && (
+                  <p className="text-xs text-slate-500 mt-1">
+                    এই দেশের জন্য প্রযোজ্য নয় (বাদ দেওয়া হয়েছে): {exemptChecklistLabels.join(', ')}
+                  </p>
+                )}
+              </div>
               <span className="text-xs text-slate-500 tabular-nums">
-                সম্পন্ন অগ্রগতি: {progressPercent}%
+                মোট {progress.totalSteps} টি ধাপ · {progress.progressPercent}% সম্পন্ন
               </span>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 md:grid-cols-7 gap-4">
-              {PROCESSING_STAGES.map((stage, idx) => {
-                const isDone = idx < stageIdx || (idx === stageIdx && stage === 'সম্পন্ন');
-                const isCurrent = idx === stageIdx && stage !== 'সম্পন্ন';
+            <div className={`mt-6 grid grid-cols-1 ${gridColsClass} gap-4`}>
+              {progress.applicableStages.map((item, idx) => {
+                const isDone =
+                  idx < progress.activeStepIndex ||
+                  (idx === progress.activeStepIndex && item.stage === 'সম্পন্ন');
+                const isCurrent =
+                  idx === progress.activeStepIndex && item.stage !== 'সম্পন্ন';
                 return (
                   <div
-                    key={stage}
+                    key={item.stage}
                     className={`flex md:flex-col items-start gap-3 md:gap-2 pb-4 md:pb-0 border-b md:border-b-0 border-slate-100 last:border-b-0 ${
                       !isDone && !isCurrent ? 'opacity-55' : ''
                     }`}
@@ -601,13 +694,13 @@ export function ClientDashboard({
                           isCurrent ? 'text-[#0F766E]' : 'text-[#0F172A]'
                         }`}
                       >
-                        {stage}
+                        {item.label}
                       </p>
                       <p className="text-xs text-slate-500 mt-1 leading-relaxed md:hidden lg:block">
                         {isDone
                           ? 'সম্পন্ন হয়েছে'
                           : isCurrent
-                          ? STAGE_DESCRIPTIONS[stage]
+                          ? item.description
                           : 'অপেক্ষমান'}
                       </p>
                     </div>
@@ -619,19 +712,13 @@ export function ClientDashboard({
 
           {/* 2-Column Split: Verification Checklist + Timeline */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Document & Clearance Status */}
+            {/* Document & Clearance Status (only required items shown) */}
             <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
               <h2 className="font-display text-lg font-semibold text-[#0F172A] pb-4 border-b border-slate-200">
-                কাগজপত্র ও ছাড়পত্রের অবস্থা
+                প্রয়োজনীয় কাগজপত্র ও ছাড়পত্র
               </h2>
               <dl className="divide-y divide-slate-100">
-                {[
-                  { label: 'মেডিকেল পরীক্ষা (GAMCA)', value: clientFile.medicalStatus },
-                  { label: 'বায়োমেট্রিক ফিঙ্গারপ্রিন্ট', value: clientFile.fingerStatus },
-                  { label: 'পুলিশ ক্লিয়ারেন্স সনদ', value: clientFile.policeClearanceStatus },
-                  { label: 'ওয়ার্ক ভিসা স্ট্যাম্পিং', value: clientFile.visaStatus },
-                  { label: 'ম্যানপাওয়ার ও বিএমইটি', value: clientFile.bmetStatus },
-                ].map((row) => {
+                {activeChecklistRows.map((row) => {
                   const positive =
                     row.value === 'ফিট' ||
                     row.value === 'সম্পন্ন' ||
@@ -677,7 +764,9 @@ export function ClientDashboard({
                         {item.dateLabel}
                       </span>
                       <div>
-                        <p className="text-sm font-semibold text-[#0F172A]">{item.stage}</p>
+                        <p className="text-sm font-semibold text-[#0F172A]">
+                          {getStageDisplayLabel(item.stage, clientFile)}
+                        </p>
                         <p className="mt-1 text-sm text-slate-600 leading-relaxed">{item.message}</p>
                       </div>
                     </li>
@@ -758,6 +847,27 @@ export function ClientDashboard({
               </div>
             )}
           </section>
+
+          {/* Direct Client Support Bar */}
+          {onAskAboutFile && (
+            <div className="no-print bg-white border border-slate-200 rounded-xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-[#0F172A]">
+                  এই ফাইল বা পেমেন্ট সম্পর্কে কোনো প্রশ্ন আছে?
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  সরাসরি অফিসে কল করুন (<span className="font-mono">+880 1711-000000</span>) অথবা বার্তা পাঠান।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onAskAboutFile(clientFile.destinationCountry, clientFile.passportNumber)}
+                className="px-5 py-2.5 text-sm font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#0D625B] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                ফাইল নিয়ে প্রশ্ন পাঠান
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

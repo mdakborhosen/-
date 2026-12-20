@@ -1,5 +1,5 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { collection, getDocs, limit, query } from 'firebase/firestore';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ClientDashboard } from './components/ClientDashboard';
@@ -10,16 +10,18 @@ import { Navbar } from './components/Navbar';
 import { ServicesAndInquiryView } from './components/ServicesAndInquiryView';
 import { DEFAULT_COUNTRY_PACKAGES } from './data/countryCatalog';
 import { auth, db } from './lib/firebase';
-import type { AppView, CountryPackage } from './types';
+import type { AgencyNotice, AppView, CountryPackage } from './types';
 
 function AgencyApp() {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [selectedPassport, setSelectedPassport] = useState('');
   const [inquiryCountry, setInquiryCountry] = useState('');
+  const [inquiryMessage, setInquiryMessage] = useState('');
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [packages, setPackages] = useState<CountryPackage[]>(DEFAULT_COUNTRY_PACKAGES);
+  const [notices, setNotices] = useState<AgencyNotice[]>([]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
@@ -42,14 +44,30 @@ function AgencyApp() {
         setPackages(DEFAULT_COUNTRY_PACKAGES);
       }
     } catch {
-      // Keep default reference rate cards available if Firestore packages are not yet seeded
       setPackages(DEFAULT_COUNTRY_PACKAGES);
+    }
+  }, []);
+
+  const loadNotices = useCallback(async () => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'notices'), orderBy('createdAt', 'desc'), limit(20))
+      );
+      setNotices(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AgencyNotice, 'id'>),
+        }))
+      );
+    } catch {
+      setNotices([]);
     }
   }, []);
 
   useEffect(() => {
     void loadCountryPackages();
-  }, [loadCountryPackages]);
+    void loadNotices();
+  }, [loadCountryPackages, loadNotices]);
 
   const handleNavigate = (view: AppView) => {
     setCurrentView(view);
@@ -64,6 +82,14 @@ function AgencyApp() {
 
   const handleInquireCountry = (countryNameBn: string) => {
     setInquiryCountry(countryNameBn);
+    setInquiryMessage('');
+    setCurrentView('services');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleAskAboutFile = (countryNameBn: string, passportNo: string) => {
+    setInquiryCountry(countryNameBn);
+    setInquiryMessage(`আমার পাসপোর্ট নম্বর ${passportNo}। এই ফাইল ও পেমেন্ট সম্পর্কে বিস্তারিত জানতে চাই।`);
     setCurrentView('services');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -80,6 +106,7 @@ function AgencyApp() {
         {currentView === 'home' && (
           <HomeView
             packages={packages}
+            notices={notices}
             onTrackPassport={handleTrackPassport}
             onNavigate={handleNavigate}
             onInquireCountry={handleInquireCountry}
@@ -91,6 +118,7 @@ function AgencyApp() {
             initialPassport={selectedPassport}
             onBackHome={() => handleNavigate('home')}
             onViewCountries={() => handleNavigate('countries')}
+            onAskAboutFile={handleAskAboutFile}
           />
         )}
 
@@ -106,6 +134,7 @@ function AgencyApp() {
           <ServicesAndInquiryView
             packages={packages}
             initialCountry={inquiryCountry}
+            initialMessage={inquiryMessage}
             onBackHome={() => handleNavigate('home')}
           />
         )}
@@ -118,6 +147,8 @@ function AgencyApp() {
             onOpenClientPreview={handleTrackPassport}
             packages={packages}
             onRefreshPackages={loadCountryPackages}
+            notices={notices}
+            onRefreshNotices={loadNotices}
           />
         )}
       </main>

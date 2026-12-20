@@ -9,12 +9,14 @@ import {
   formatBDT,
   isValidPassportFormat,
   normalizePassportNumber,
+  type AgencyNotice,
   type AppView,
   type CountryPackage,
 } from '../types';
 
 interface HomeViewProps {
   packages: CountryPackage[];
+  notices: AgencyNotice[];
   onTrackPassport: (passportNo: string) => void;
   onNavigate: (view: AppView) => void;
   onInquireCountry: (countryNameBn: string) => void;
@@ -22,6 +24,7 @@ interface HomeViewProps {
 
 export function HomeView({
   packages,
+  notices,
   onTrackPassport,
   onNavigate,
   onInquireCountry,
@@ -30,6 +33,7 @@ export function HomeView({
   const [error, setError] = useState('');
 
   const featuredCountries = packages.filter((p) => p.isActive).slice(0, 3);
+  const activeNotices = notices.filter((n) => n.isActive).slice(0, 4);
 
   const handleTrackSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -140,9 +144,9 @@ export function HomeView({
           </div>
           <div className="p-6">
             <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F172A] tabular-nums">
-              ৭ টি
+              ৫–৯ টি
             </p>
-            <p className="text-sm text-slate-600 mt-1">স্বচ্ছ ফাইল ট্র্যাকিং ধাপ</p>
+            <p className="text-sm text-slate-600 mt-1">দেশভেদে ও ট্রানজিটসহ ধাপ</p>
           </div>
           <div className="p-6">
             <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F766E] tabular-nums">
@@ -158,6 +162,39 @@ export function HomeView({
           </div>
         </div>
       </section>
+
+      {/* Agency Notice Board (live from Firestore when published) */}
+      {activeNotices.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-slate-200">
+              <h2 className="font-display text-lg font-semibold text-[#0F172A]">
+                এজেন্সি নোটিশ ও জরুরি ঘোষণা
+              </h2>
+              <span className="text-xs text-slate-500 tabular-nums">
+                {activeNotices.length} টি সক্রিয় নোটিশ
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {activeNotices.map((notice) => (
+                <article key={notice.id} className="py-4 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6">
+                  <div className="text-xs text-slate-500 whitespace-nowrap shrink-0 sm:w-44">
+                    <span className="font-medium text-[#0F766E]">{notice.category}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span className="font-mono tabular-nums">{notice.dateLabel}</span>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">{notice.title}</h3>
+                    <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      {notice.body}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Featured Country Costs */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 border-t border-slate-200">

@@ -1,15 +1,36 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, MapPin, Phone, Clock, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Phone, Clock, Mail } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AGENCY_SERVICES } from '../data/countryCatalog';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { CountryPackage } from '../types';
+import { SearchableCountryInput } from './SearchableCountryInput';
 
 interface ServicesAndInquiryViewProps {
   packages: CountryPackage[];
   initialCountry?: string;
+  initialMessage?: string;
   onBackHome: () => void;
 }
+
+const FAQ_ITEMS = [
+  {
+    q: 'কিস্তিতে পেমেন্ট করা যাবে কি এবং রসিদ কীভাবে পাব?',
+    a: 'হ্যাঁ, ধাপে ধাপে কিস্তিতে পেমেন্ট করা যায়। প্রতিটি পেমেন্টের পর অফিশিয়াল রসিদ দেওয়া হবে এবং পাসপোর্ট নম্বর দিয়ে ক্লায়েন্ট ড্যাশবোর্ডে পরিশোধিত ও বাকি টাকার হিসাব সরাসরি দেখা যাবে।',
+  },
+  {
+    q: 'যেসব দেশের দূতাবাস বাংলাদেশে নেই, সেগুলোর ক্ষেত্রে প্রক্রিয়া কী?',
+    a: 'রোমানিয়া, পোল্যান্ড, পর্তুগাল, ক্রোয়েশিয়া বা মাল্টার মতো দেশের জন্য সাধারণত ইন্ডিয়া (নয়াদিল্লি) গিয়ে দূতাবাসে সাক্ষাৎকার দিতে হয়। আমাদের এজেন্সি ইন্ডিয়ার ভিসা গ্রহণ, ভ্রমণ সূচি ও সাক্ষাৎকারের প্রস্তুতিতে পূর্ণ সহায়তা করে।',
+  },
+  {
+    q: 'মেডিকেল পরীক্ষায় আনফিট হলে কী ব্যবস্থা নেওয়া হয়?',
+    a: 'চুক্তিপত্র অনুযায়ী মেডিকেল আনফিট হলে প্রসেসিংয়ের প্রকৃত সরকারি খরচ বাদে অবশিষ্ট অগ্রিম টাকা নির্ধারিত সময়ের মধ্যে ফেরত দেওয়া হয় অথবা বিকল্প দেশের জন্য পরামর্শ দেওয়া হয়।',
+  },
+  {
+    q: 'বিএমইটি (BMET) স্মার্ট কার্ড ও ফ্লাইটের তথ্য কীভাবে জানতে পারব?',
+    a: 'ভিসা ইস্যু হওয়ার পর বিএমইটি ছাড়পত্র ও ফ্লাইট টিকেট নিশ্চিত হলে আপনার পাসপোর্ট ড্যাশবোর্ডে তাৎক্ষণিক আপডেট বার্তা ও সম্ভাব্য ফ্লাইটের তারিখ প্রদর্শিত হবে।',
+  },
+];
 
 const REQUIRED_DOCS_LIST = [
   'মূল ই-পাসপোর্ট বা এমআরপি পাসপোর্ট (সর্বনিম্ন ৬ মাস মেয়াদ)',
@@ -23,6 +44,7 @@ const REQUIRED_DOCS_LIST = [
 export function ServicesAndInquiryView({
   packages,
   initialCountry = '',
+  initialMessage = '',
   onBackHome,
 }: ServicesAndInquiryViewProps) {
   const [fullName, setFullName] = useState('');
@@ -30,7 +52,8 @@ export function ServicesAndInquiryView({
   const [preferredCountry, setPreferredCountry] = useState(
     initialCountry || packages[0]?.countryNameBn || 'সৌদি আরব'
   );
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialMessage);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -227,21 +250,21 @@ export function ServicesAndInquiryView({
 
               <div>
                 <label htmlFor="inq-country" className="block text-sm font-medium text-[#0F172A] mb-1.5">
-                  কোন দেশে যেতে চান?
+                  কোন দেশে যেতে চান? (সার্চ করুন বা সরাসরি লিখুন)
                 </label>
-                <select
+                <SearchableCountryInput
                   id="inq-country"
+                  required
                   value={preferredCountry}
-                  onChange={(e) => setPreferredCountry(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-[#0F172A] focus:bg-white focus:border-[#0F766E] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
-                >
-                  {packages.map((p) => (
-                    <option key={p.id} value={p.countryNameBn}>
-                      {p.countryNameBn} ({p.countryNameEn})
-                    </option>
-                  ))}
-                  <option value="অন্যান্য দেশ">অন্যান্য দেশ</option>
-                </select>
+                  onChange={setPreferredCountry}
+                  options={packages.map((p) => ({
+                    nameBn: p.countryNameBn,
+                    nameEn: p.countryNameEn,
+                    region: p.region,
+                  }))}
+                  placeholder="দেশের নাম খুঁজুন বা লিখুন (যেমন: সৌদি আরব, ইতালি)"
+                  inputClassName="h-11"
+                />
               </div>
 
               <div>
@@ -274,6 +297,44 @@ export function ServicesAndInquiryView({
           )}
         </div>
       </div>
+
+      {/* FAQ Section */}
+      <section className="mt-16 bg-white border border-slate-200 rounded-xl p-6 sm:p-9">
+        <h2 className="font-display text-2xl font-bold text-[#0F172A]">
+          সচরাচর জিজ্ঞাসিত প্রশ্ন (FAQ)
+        </h2>
+        <p className="mt-1.5 text-sm text-slate-600">
+          ভিসা প্রক্রিয়াকরণ, তৃতীয় দেশের দূতাবাস সাক্ষাৎকার ও পেমেন্ট নীতিমালা সম্পর্কে সাধারণ প্রশ্নের উত্তর।
+        </p>
+        <div className="mt-6 divide-y divide-slate-200">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openFaq === idx;
+            return (
+              <div key={item.q} className="py-4">
+                <button
+                  type="button"
+                  onClick={() => setOpenFaq(isOpen ? null : idx)}
+                  className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+                >
+                  <span className="text-sm sm:text-base font-semibold text-[#0F172A]">
+                    {item.q}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 max-w-3xl">
+                    {item.a}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

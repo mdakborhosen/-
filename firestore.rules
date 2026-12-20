@@ -45,6 +45,8 @@ service cloud.firestore {
         'ফাইল জমা',
         'মেডিকেল ও ফিঙ্গার',
         'পুলিশ ক্লিয়ারেন্স',
+        'তৃতীয় দেশের ভিসা গ্রহণ',
+        'তৃতীয় দেশে গমন ও সাক্ষাৎকার',
         'ভিসা প্রসেসিং',
         'ম্যানপাওয়ার ও বিএমইটি',
         'টিকেট ও ফ্লাইট',
@@ -108,14 +110,15 @@ service cloud.firestore {
           'currentStage', 'stageIndex', 'medicalStatus', 'fingerStatus',
           'policeClearanceStatus', 'visaStatus', 'bmetStatus',
           'totalCost', 'paidAmount', 'expectedFlightDate', 'fileRefCode',
-          'lastUpdateNote', 'createdAt', 'updatedAt'
+          'lastUpdateNote', 'transitCountry', 'createdAt', 'updatedAt'
         ]) &&
         data.passportNumber is string && data.passportNumber.size() >= 6 && data.passportNumber.size() <= 20 && data.passportNumber.matches('^[A-Z0-9\\-]+$') &&
         data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
         data.destinationCountry is string && data.destinationCountry.size() >= 2 && data.destinationCountry.size() <= 80 &&
         data.visaCategory is string && data.visaCategory.size() >= 1 && data.visaCategory.size() <= 100 &&
         isValidStage(data.currentStage) &&
-        data.stageIndex is number && data.stageIndex >= 0 && data.stageIndex <= 6 &&
+        data.stageIndex is number && data.stageIndex >= 0 && data.stageIndex <= 8 &&
+        (!('transitCountry' in data) || (data.transitCountry is string && data.transitCountry.size() <= 60)) &&
         data.medicalStatus in ['অপেক্ষমান', 'ফিট', 'আনফিট', 'প্রযোজ্য নয়'] &&
         data.fingerStatus in ['অপেক্ষমান', 'সম্পন্ন', 'প্রযোজ্য নয়'] &&
         data.policeClearanceStatus in ['অপেক্ষমান', 'সম্পন্ন', 'প্রযোজ্য নয়'] &&
@@ -168,6 +171,17 @@ service cloud.firestore {
         data.preferredCountry is string && data.preferredCountry.size() <= 80 &&
         data.message is string && data.message.size() <= 500 &&
         data.status in ['নতুন', 'যোগাযোগ করা হয়েছে', 'বন্ধ'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAgencyNotice(data) {
+      return data.keys().hasAll(['title', 'body', 'category', 'dateLabel', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'body', 'category', 'dateLabel', 'isActive', 'createdAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 600 &&
+        data.category in ['জরুরি নোটিশ', 'ভিসা সংবাদ', 'ফ্লাইট আপডেট', 'সাধারণ ঘোষণা'] &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+        data.isActive is bool &&
         data.createdAt is timestamp;
     }
 
@@ -224,7 +238,7 @@ service cloud.firestore {
           'currentStage', 'stageIndex', 'medicalStatus', 'fingerStatus',
           'policeClearanceStatus', 'visaStatus', 'bmetStatus',
           'totalCost', 'paidAmount', 'expectedFlightDate', 'fileRefCode',
-          'lastUpdateNote', 'updatedAt'
+          'lastUpdateNote', 'transitCountry', 'updatedAt'
         ]);
 
       allow delete: if isAdmin() && isValidPassportId(passportNo);
@@ -232,7 +246,7 @@ service cloud.firestore {
       // Isolated PII subcollection (Strictly Admin Only — Pillar 6)
       match /private/{docId} {
         allow get, list: if isAdmin();
-        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId) && isValidClientPrivateInfo(incoming()) && incoming().updatedAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId) && isValidClientPrivateInfo(incoming()) && incoming().updatedAt == request.time && existsAfter(/databases/$(database)/documents/clientFiles/$(passportNo));
         allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId) && isValidClientPrivateInfo(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emergencyContact', 'address', 'internalNotes', 'updatedAt']);
         allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId);
       }
@@ -241,7 +255,7 @@ service cloud.firestore {
       match /payments/{paymentId} {
         allow get: if isValidPassportId(passportNo) && isValidId(paymentId) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
         allow list: if isValidPassportId(passportNo) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
-        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().createdAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().createdAt == request.time && existsAfter(/databases/$(database)/documents/clientFiles/$(passportNo));
         allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['receiptNumber', 'amount', 'paymentMethod', 'paymentDate', 'note']);
         allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId);
       }
@@ -250,7 +264,7 @@ service cloud.firestore {
       match /timeline/{updateId} {
         allow get: if isValidPassportId(passportNo) && isValidId(updateId) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
         allow list: if isValidPassportId(passportNo) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
-        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId) && isValidStageUpdate(incoming()) && incoming().createdAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId) && isValidStageUpdate(incoming()) && incoming().createdAt == request.time && existsAfter(/databases/$(database)/documents/clientFiles/$(passportNo));
         allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId) && isValidStageUpdate(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'message', 'dateLabel']);
         allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId);
       }
@@ -273,6 +287,17 @@ service cloud.firestore {
         incoming().phone == existing().phone &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'message', 'preferredCountry']);
       allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. Public Agency Notices (Public read, Admin write)
+    // ---------------------------------------------------------
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(noticeId) && isValidAgencyNotice(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(noticeId) && isValidAgencyNotice(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'dateLabel', 'isActive']);
+      allow delete: if isAdmin() && isValidId(noticeId);
     }
   }
 }

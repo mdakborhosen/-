@@ -167,6 +167,8 @@
             "ফাইল জমা",
             "মেডিকেল ও ফিঙ্গার",
             "পুলিশ ক্লিয়ারেন্স",
+            "তৃতীয় দেশের ভিসা গ্রহণ",
+            "তৃতীয় দেশে গমন ও সাক্ষাৎকার",
             "ভিসা প্রসেসিং",
             "ম্যানপাওয়ার ও বিএমইটি",
             "টিকেট ও ফ্লাইট",
@@ -174,9 +176,14 @@
           ],
           "description": "Current processing milestone."
         },
+        "transitCountry": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional third/transit country required for embassy submission (e.g. ইন্ডিয়া)."
+        },
         "stageIndex": {
           "type": "number",
-          "description": "Zero-based index of the current milestone (0 to 6)."
+          "description": "Zero-based canonical index of the current milestone (0 to 8)."
         },
         "medicalStatus": {
           "type": "string",
@@ -340,6 +347,8 @@
             "ফাইল জমা",
             "মেডিকেল ও ফিঙ্গার",
             "পুলিশ ক্লিয়ারেন্স",
+            "তৃতীয় দেশের ভিসা গ্রহণ",
+            "তৃতীয় দেশে গমন ও সাক্ষাৎকার",
             "ভিসা প্রসেসিং",
             "ম্যানপাওয়ার ও বিএমইটি",
             "টিকেট ও ফ্লাইট",
@@ -405,6 +414,45 @@
         }
       },
       "required": ["fullName", "phone", "preferredCountry", "message", "status", "createdAt"]
+    },
+    "AgencyNotice": {
+      "title": "AgencyNotice",
+      "description": "Public announcement or important update published by the agency (embassy dates, flight notices, new visa openings).",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Notice headline."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 600,
+          "description": "Full notice details."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["জরুরি নোটিশ", "ভিসা সংবাদ", "ফ্লাইট আপডেট", "সাধারণ ঘোষণা"],
+          "description": "Notice category."
+        },
+        "dateLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Published date label (YYYY-MM-DD)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the notice is visible publicly."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["title", "body", "category", "dateLabel", "isActive", "createdAt"]
     }
   },
   "firestore": {
@@ -415,6 +463,10 @@
     "/countryPackages/{packageId}": {
       "schema": { "$ref": "#/entities/CountryPackage" },
       "description": "Publicly readable overseas country cost packages; writable only by admins."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/AgencyNotice" },
+      "description": "Public agency announcements and urgent updates; writable only by admins."
     },
     "/clientFiles/{passportNo}": {
       "schema": { "$ref": "#/entities/ClientFile" },
