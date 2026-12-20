@@ -1,0 +1,6 @@
+{
+  "name": "প্রবাস পথ — ওভারসিজ এজেন্সি ও ক্লায়েন্ট পোর্টাল",
+  "description": "পাসপোর্ট নম্বর দিয়ে ফাইলের লাইভ আপডেট, দেশের খরচ, পরিশোধিত ও বাকি পেমেন্ট ট্র্যাকিং এবং এজেন্সি ম্যানেজমেন্ট অ্যাপ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

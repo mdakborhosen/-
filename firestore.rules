@@ -1,0 +1,278 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPassportId(passportNo) {
+      return passportNo is string && passportNo.size() >= 6 && passportNo.size() <= 20 && passportNo.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mhakbor2001@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStage(stage) {
+      return stage in [
+        'ফাইল জমা',
+        'মেডিকেল ও ফিঙ্গার',
+        'পুলিশ ক্লিয়ারেন্স',
+        'ভিসা প্রসেসিং',
+        'ম্যানপাওয়ার ও বিএমইটি',
+        'টিকেট ও ফ্লাইট',
+        'সম্পন্ন'
+      ];
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Standalone Helpers — Pillar 2)
+    // ---------------------------------------------------------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['owner', 'staff'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCountryPackage(data) {
+      return data.keys().hasAll([
+          'countryCode', 'countryNameBn', 'countryNameEn', 'region',
+          'jobCategories', 'totalCost', 'visaFee', 'medicalAndFingerFee',
+          'airTicketFee', 'agencyServiceFee', 'processingTime',
+          'monthlySalaryRange', 'requiredDocs', 'contractYears', 'isActive', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'countryCode', 'countryNameBn', 'countryNameEn', 'region',
+          'jobCategories', 'totalCost', 'visaFee', 'medicalAndFingerFee',
+          'airTicketFee', 'agencyServiceFee', 'processingTime',
+          'monthlySalaryRange', 'requiredDocs', 'contractYears', 'isActive', 'updatedAt'
+        ]) &&
+        data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 10 && data.countryCode.matches('^[A-Z0-9\\-]+$') &&
+        data.countryNameBn is string && data.countryNameBn.size() >= 2 && data.countryNameBn.size() <= 80 &&
+        data.countryNameEn is string && data.countryNameEn.size() >= 2 && data.countryNameEn.size() <= 80 &&
+        data.region in ['মধ্যপ্রাচ্য', 'দক্ষিণ-পূর্ব এশিয়া', 'ইউরোপ'] &&
+        data.jobCategories is string && data.jobCategories.size() >= 1 && data.jobCategories.size() <= 200 &&
+        data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 50000000 &&
+        data.visaFee is number && data.visaFee >= 0 && data.visaFee <= 50000000 &&
+        data.medicalAndFingerFee is number && data.medicalAndFingerFee >= 0 && data.medicalAndFingerFee <= 50000000 &&
+        data.airTicketFee is number && data.airTicketFee >= 0 && data.airTicketFee <= 50000000 &&
+        data.agencyServiceFee is number && data.agencyServiceFee >= 0 && data.agencyServiceFee <= 50000000 &&
+        data.processingTime is string && data.processingTime.size() >= 1 && data.processingTime.size() <= 80 &&
+        data.monthlySalaryRange is string && data.monthlySalaryRange.size() >= 1 && data.monthlySalaryRange.size() <= 100 &&
+        data.requiredDocs is string && data.requiredDocs.size() >= 1 && data.requiredDocs.size() <= 300 &&
+        data.contractYears is string && data.contractYears.size() >= 1 && data.contractYears.size() <= 40 &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClientFile(data) {
+      return data.keys().hasAll([
+          'passportNumber', 'clientName', 'destinationCountry', 'visaCategory',
+          'currentStage', 'stageIndex', 'medicalStatus', 'fingerStatus',
+          'policeClearanceStatus', 'visaStatus', 'bmetStatus',
+          'totalCost', 'paidAmount', 'expectedFlightDate', 'fileRefCode',
+          'lastUpdateNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'passportNumber', 'clientName', 'destinationCountry', 'visaCategory',
+          'currentStage', 'stageIndex', 'medicalStatus', 'fingerStatus',
+          'policeClearanceStatus', 'visaStatus', 'bmetStatus',
+          'totalCost', 'paidAmount', 'expectedFlightDate', 'fileRefCode',
+          'lastUpdateNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.passportNumber is string && data.passportNumber.size() >= 6 && data.passportNumber.size() <= 20 && data.passportNumber.matches('^[A-Z0-9\\-]+$') &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        data.destinationCountry is string && data.destinationCountry.size() >= 2 && data.destinationCountry.size() <= 80 &&
+        data.visaCategory is string && data.visaCategory.size() >= 1 && data.visaCategory.size() <= 100 &&
+        isValidStage(data.currentStage) &&
+        data.stageIndex is number && data.stageIndex >= 0 && data.stageIndex <= 6 &&
+        data.medicalStatus in ['অপেক্ষমান', 'ফিট', 'আনফিট', 'প্রযোজ্য নয়'] &&
+        data.fingerStatus in ['অপেক্ষমান', 'সম্পন্ন', 'প্রযোজ্য নয়'] &&
+        data.policeClearanceStatus in ['অপেক্ষমান', 'সম্পন্ন', 'প্রযোজ্য নয়'] &&
+        data.visaStatus in ['অপেক্ষমান', 'প্রসেসিং', 'ইস্যু হয়েছে'] &&
+        data.bmetStatus in ['অপেক্ষমান', 'প্রসেসিং', 'সম্পন্ন'] &&
+        data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 50000000 &&
+        data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 50000000 &&
+        data.expectedFlightDate is string && data.expectedFlightDate.size() <= 40 &&
+        data.fileRefCode is string && data.fileRefCode.size() <= 40 &&
+        data.lastUpdateNote is string && data.lastUpdateNote.size() <= 400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClientPrivateInfo(data) {
+      return data.keys().hasAll(['phone', 'emergencyContact', 'address', 'internalNotes', 'updatedAt']) &&
+        data.keys().hasOnly(['phone', 'emergencyContact', 'address', 'internalNotes', 'updatedAt']) &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.emergencyContact is string && data.emergencyContact.size() <= 80 &&
+        data.address is string && data.address.size() <= 250 &&
+        data.internalNotes is string && data.internalNotes.size() <= 500 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll(['receiptNumber', 'amount', 'paymentMethod', 'paymentDate', 'note', 'createdAt']) &&
+        data.keys().hasOnly(['receiptNumber', 'amount', 'paymentMethod', 'paymentDate', 'note', 'createdAt']) &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 2 && data.receiptNumber.size() <= 40 &&
+        data.amount is number && data.amount > 0 && data.amount <= 50000000 &&
+        data.paymentMethod in ['নগদ', 'ব্যাংক ট্রান্সফার', 'বিকাশ', 'নগদ (এমএফএস)', 'চেক'] &&
+        data.paymentDate is string && data.paymentDate.size() >= 1 && data.paymentDate.size() <= 40 &&
+        data.note is string && data.note.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStageUpdate(data) {
+      return data.keys().hasAll(['stage', 'message', 'dateLabel', 'createdAt']) &&
+        data.keys().hasOnly(['stage', 'message', 'dateLabel', 'createdAt']) &&
+        isValidStage(data.stage) &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 300 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'preferredCountry', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['fullName', 'phone', 'preferredCountry', 'message', 'status', 'createdAt']) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 25 &&
+        data.preferredCountry is string && data.preferredCountry.size() <= 80 &&
+        data.message is string && data.message.size() <= 500 &&
+        data.status in ['নতুন', 'যোগাযোগ করা হয়েছে', 'বন্ধ'] &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // 1. Admins Collection
+    // ---------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role']);
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // 2. Country Cost Packages (Public catalog, Admin write)
+    // ---------------------------------------------------------
+    match /countryPackages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(packageId) && isValidCountryPackage(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(packageId) && isValidCountryPackage(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly([
+        'countryCode', 'countryNameBn', 'countryNameEn', 'region',
+        'jobCategories', 'totalCost', 'visaFee', 'medicalAndFingerFee',
+        'airTicketFee', 'agencyServiceFee', 'processingTime',
+        'monthlySalaryRange', 'requiredDocs', 'contractYears', 'isActive', 'updatedAt'
+      ]);
+      allow delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // ---------------------------------------------------------
+    // 3. Client Files (Exact Passport ID lookup; Admin full control)
+    // ---------------------------------------------------------
+    match /clientFiles/{passportNo} {
+      // Exact passport lookup for client dashboard (no directory listing)
+      allow get: if isValidPassportId(passportNo);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidPassportId(passportNo) &&
+        isValidClientFile(incoming()) &&
+        incoming().passportNumber == passportNo &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidPassportId(passportNo) &&
+        isValidClientFile(incoming()) &&
+        incoming().passportNumber == existing().passportNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'destinationCountry', 'visaCategory',
+          'currentStage', 'stageIndex', 'medicalStatus', 'fingerStatus',
+          'policeClearanceStatus', 'visaStatus', 'bmetStatus',
+          'totalCost', 'paidAmount', 'expectedFlightDate', 'fileRefCode',
+          'lastUpdateNote', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidPassportId(passportNo);
+
+      // Isolated PII subcollection (Strictly Admin Only — Pillar 6)
+      match /private/{docId} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId) && isValidClientPrivateInfo(incoming()) && incoming().updatedAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId) && isValidClientPrivateInfo(incoming()) && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emergencyContact', 'address', 'internalNotes', 'updatedAt']);
+        allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(docId);
+      }
+
+      // Payment Installment Receipts (Master Gate — Pillar 1)
+      match /payments/{paymentId} {
+        allow get: if isValidPassportId(passportNo) && isValidId(paymentId) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow list: if isValidPassportId(passportNo) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().createdAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['receiptNumber', 'amount', 'paymentMethod', 'paymentDate', 'note']);
+        allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(paymentId);
+      }
+
+      // Stage Update Timeline (Master Gate — Pillar 1)
+      match /timeline/{updateId} {
+        allow get: if isValidPassportId(passportNo) && isValidId(updateId) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow list: if isValidPassportId(passportNo) && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow create: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId) && isValidStageUpdate(incoming()) && incoming().createdAt == request.time && exists(/databases/$(database)/documents/clientFiles/$(passportNo));
+        allow update: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId) && isValidStageUpdate(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'message', 'dateLabel']);
+        allow delete: if isAdmin() && isValidPassportId(passportNo) && isValidId(updateId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 4. Inquiries (Public create, Admin manage)
+    // ---------------------------------------------------------
+    match /inquiries/{inquiryId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(inquiryId) &&
+        isValidInquiry(incoming()) &&
+        incoming().status == 'নতুন' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(inquiryId) &&
+        isValidInquiry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().fullName == existing().fullName &&
+        incoming().phone == existing().phone &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'message', 'preferredCountry']);
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+  }
+}

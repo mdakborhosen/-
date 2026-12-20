@@ -1,0 +1,440 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized agency staff member who can manage client files, payments, packages, and inquiries.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified Google account email of the admin."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Display name of the admin user."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "staff"],
+          "description": "Role within the agency."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was created."
+        }
+      },
+      "required": ["email", "displayName", "role", "createdAt"]
+    },
+    "CountryPackage": {
+      "title": "CountryPackage",
+      "description": "Published overseas destination cost package with itemized fee breakdown and job details.",
+      "type": "object",
+      "properties": {
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Short country identifier code."
+        },
+        "countryNameBn": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Destination country name in Bengali."
+        },
+        "countryNameEn": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Destination country name in English."
+        },
+        "region": {
+          "type": "string",
+          "enum": ["মধ্যপ্রাচ্য", "দক্ষিণ-পূর্ব এশিয়া", "ইউরোপ"],
+          "description": "Geographic region."
+        },
+        "jobCategories": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Available work categories."
+        },
+        "totalCost": {
+          "type": "number",
+          "description": "Total package cost in BDT."
+        },
+        "visaFee": {
+          "type": "number",
+          "description": "Visa and attestation cost component in BDT."
+        },
+        "medicalAndFingerFee": {
+          "type": "number",
+          "description": "Medical, biometric, and BMET fee in BDT."
+        },
+        "airTicketFee": {
+          "type": "number",
+          "description": "Flight ticket cost component in BDT."
+        },
+        "agencyServiceFee": {
+          "type": "number",
+          "description": "Agency processing service charge in BDT."
+        },
+        "processingTime": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Estimated processing duration."
+        },
+        "monthlySalaryRange": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Typical monthly salary range."
+        },
+        "requiredDocs": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Summary of required documents."
+        },
+        "contractYears": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Typical contract length."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the package is currently open for applications."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "countryCode",
+        "countryNameBn",
+        "countryNameEn",
+        "region",
+        "jobCategories",
+        "totalCost",
+        "visaFee",
+        "medicalAndFingerFee",
+        "airTicketFee",
+        "agencyServiceFee",
+        "processingTime",
+        "monthlySalaryRange",
+        "requiredDocs",
+        "contractYears",
+        "isActive",
+        "updatedAt"
+      ]
+    },
+    "ClientFile": {
+      "title": "ClientFile",
+      "description": "Client passport processing file keyed by normalized passport number for direct status lookup and live dashboard updates.",
+      "type": "object",
+      "properties": {
+        "passportNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Normalized uppercase passport number matching document ID."
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Applicant full name."
+        },
+        "destinationCountry": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Target destination country name."
+        },
+        "visaCategory": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Work category or visa type."
+        },
+        "currentStage": {
+          "type": "string",
+          "enum": [
+            "ফাইল জমা",
+            "মেডিকেল ও ফিঙ্গার",
+            "পুলিশ ক্লিয়ারেন্স",
+            "ভিসা প্রসেসিং",
+            "ম্যানপাওয়ার ও বিএমইটি",
+            "টিকেট ও ফ্লাইট",
+            "সম্পন্ন"
+          ],
+          "description": "Current processing milestone."
+        },
+        "stageIndex": {
+          "type": "number",
+          "description": "Zero-based index of the current milestone (0 to 6)."
+        },
+        "medicalStatus": {
+          "type": "string",
+          "enum": ["অপেক্ষমান", "ফিট", "আনফিট", "প্রযোজ্য নয়"],
+          "description": "GAMCA/approved medical test status."
+        },
+        "fingerStatus": {
+          "type": "string",
+          "enum": ["অপেক্ষমান", "সম্পন্ন", "প্রযোজ্য নয়"],
+          "description": "Biometric fingerprint status."
+        },
+        "policeClearanceStatus": {
+          "type": "string",
+          "enum": ["অপেক্ষমান", "সম্পন্ন", "প্রযোজ্য নয়"],
+          "description": "Police clearance certificate status."
+        },
+        "visaStatus": {
+          "type": "string",
+          "enum": ["অপেক্ষমান", "প্রসেসিং", "ইস্যু হয়েছে"],
+          "description": "Visa stamping status."
+        },
+        "bmetStatus": {
+          "type": "string",
+          "enum": ["অপেক্ষমান", "প্রসেসিং", "সম্পন্ন"],
+          "description": "BMET smart card / manpower clearance status."
+        },
+        "totalCost": {
+          "type": "number",
+          "description": "Agreed total cost in BDT."
+        },
+        "paidAmount": {
+          "type": "number",
+          "description": "Total cumulative amount paid in BDT."
+        },
+        "expectedFlightDate": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Estimated or confirmed flight date label."
+        },
+        "fileRefCode": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Agency internal file reference code."
+        },
+        "lastUpdateNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Latest public update note for the client."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "passportNumber",
+        "clientName",
+        "destinationCountry",
+        "visaCategory",
+        "currentStage",
+        "stageIndex",
+        "medicalStatus",
+        "fingerStatus",
+        "policeClearanceStatus",
+        "visaStatus",
+        "bmetStatus",
+        "totalCost",
+        "paidAmount",
+        "expectedFlightDate",
+        "fileRefCode",
+        "lastUpdateNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClientPrivateInfo": {
+      "title": "ClientPrivateInfo",
+      "description": "Isolated PII record for agency staff only (phone, NID, address, referral agent).",
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Client mobile phone number."
+        },
+        "emergencyContact": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Emergency family contact."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "District and home address."
+        },
+        "internalNotes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Staff-only notes."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["phone", "emergencyContact", "address", "internalNotes", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Individual payment installment receipt under a client file.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Unique agency receipt identifier."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Payment amount in BDT."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["নগদ", "ব্যাংক ট্রান্সফার", "বিকাশ", "নগদ (এমএফএস)", "চেক"],
+          "description": "Payment method used."
+        },
+        "paymentDate": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Date of payment (YYYY-MM-DD)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Short purpose or installment description."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["receiptNumber", "amount", "paymentMethod", "paymentDate", "note", "createdAt"]
+    },
+    "StageUpdate": {
+      "title": "StageUpdate",
+      "description": "Chronological timeline update under a client file.",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": [
+            "ফাইল জমা",
+            "মেডিকেল ও ফিঙ্গার",
+            "পুলিশ ক্লিয়ারেন্স",
+            "ভিসা প্রসেসিং",
+            "ম্যানপাওয়ার ও বিএমইটি",
+            "টিকেট ও ফ্লাইট",
+            "সম্পন্ন"
+          ],
+          "description": "Milestone associated with the update."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300,
+          "description": "Human-readable progress note."
+        },
+        "dateLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Date label (YYYY-MM-DD)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["stage", "message", "dateLabel", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Public consultation or callback request submitted by prospective clients.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Requester name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 25,
+          "description": "Callback phone number."
+        },
+        "preferredCountry": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Target country of interest."
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Question or details."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["নতুন", "যোগাযোগ করা হয়েছে", "বন্ধ"],
+          "description": "Follow-up status managed by admins."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["fullName", "phone", "preferredCountry", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized agency staff accounts keyed by Firebase Auth UID."
+    },
+    "/countryPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/CountryPackage" },
+      "description": "Publicly readable overseas country cost packages; writable only by admins."
+    },
+    "/clientFiles/{passportNo}": {
+      "schema": { "$ref": "#/entities/ClientFile" },
+      "description": "Client passport processing file keyed by normalized uppercase passport number. Public exact-ID get for client dashboard; list/create/update/delete restricted to admins."
+    },
+    "/clientFiles/{passportNo}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ClientPrivateInfo" },
+      "description": "Admin-only isolated PII (phone, emergency contact, address, internal notes)."
+    },
+    "/clientFiles/{passportNo}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Payment installment receipts for a client file. Scoped read when passport file exists; writes strictly by admins."
+    },
+    "/clientFiles/{passportNo}/timeline/{updateId}": {
+      "schema": { "$ref": "#/entities/StageUpdate" },
+      "description": "Progress timeline entries for a client file. Scoped read when passport file exists; writes strictly by admins."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Public consultation form submissions. Create allowed with strict validation; read/update/delete strictly by admins."
+    }
+  }
+}
